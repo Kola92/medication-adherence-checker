@@ -1,0 +1,23 @@
+# Fails the build if a BullMQ Queue, Worker, QueueEvents or FlowProducer can
+# be created outside packages/shared/src/bull.ts, or if createBullFactory is
+# used outside apps/<app>/src/bull.ts. See the 2026-12-06 entry in
+# docs/DECISIONS.md. Plain Node, no install step needed.
+name: BullMQ prefix guard
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Guard's own tests
+        run: node --test scripts/check-bull-constructors.test.js
+      - name: Scan the repo
+        run: node scripts/check-bull-constructors.js
