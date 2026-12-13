@@ -9,10 +9,20 @@ import { interactionRoutes } from './routes/interactions';
 import { userMedicationRoutes } from './routes/user-medications';
 import { doseLogRoutes } from './routes/dose-logs';
 import { adherenceRoutes } from './routes/adherence';
+import { redisConnection } from './queue';
 
 const app = Fastify({
   logger: true
 });
+
+function pingWithTimeout(ms: number): Promise<string> {
+  return Promise.race([
+    redisConnection.ping(),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`Redis PING timed out after ${ms}ms`)), ms)
+    )
+  ]);
+}
 
 const start = async () => {
   await app.register(cors, {
@@ -29,8 +39,21 @@ const start = async () => {
 
   await app.register(authenticatePlugin);
 
-  app.get('/health', async () => {
-    return { status: 'ok', timestamp: new Date().toISOString() };
+  // Pings Redis rather than only proving the process is alive. The old
+  // version returned 200 for weeks while every queue call was failing with
+  // ENOTFOUND, so Render kept reporting a healthy service. The timeout
+  // matters: with maxRetriesPerRequest: null, ioredis queues commands while
+  // disconnected, so an unguarded PING would hang the health check instead
+  // of failing it.
+  app.get('/health', async (_req, reply) => {
+    const timestamp = new Date().toISOString();
+    try {
+      await pingWithTimeout(2000);
+      return { status: 'ok', redis: 'ok', timestamp };
+    } catch (err) {
+      app.log.error({ err }, 'Health check: Redis ping failed');
+      return reply.code(503).send({ status: 'degraded', redis: 'unreachable', timestamp });
+    }
   });
 
   await app.register(authRoutes, { prefix: '/api/v1' });
