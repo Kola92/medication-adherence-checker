@@ -1,0 +1,27 @@
+# Temporary: keeps the free Render worker from spinning down so delayed
+# reminder jobs fire during a short demo window. Render spins a free web
+# service down after 15 minutes without traffic; this pings it every 10.
+# GitHub may run scheduled jobs late under load, so this is best effort.
+# After KEEP_AWAKE_UNTIL it does nothing; delete this file once done.
+name: Keep worker awake
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+env:
+  KEEP_AWAKE_UNTIL: '20261217'
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping medtrack-worker /health
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt "$KEEP_AWAKE_UNTIL" ]; then
+            echo "Past $KEEP_AWAKE_UNTIL, skipping."
+            exit 0
+          fi
+          curl -fsS --max-time 120 https://medtrack-worker.onrender.com/health
