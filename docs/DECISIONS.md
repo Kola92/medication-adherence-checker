@@ -453,9 +453,8 @@ five separate constructor call sites each remembering prefix: config.bullPrefix.
 BullMQ (5.80.9) silently falls back to the prefix "bull" when one is omitted,
 and "bull" is the production prefix, so a missed constructor is harmless in
 production but in a development process quietly writes into the production
-namespace of the shared Redis instance. In a scratch sandbox against a local
-Redis, one bypassing call site in a dev process wrote 8 keys into the
-production namespace. Manual review of the five sites was the only protection.
+namespace of the shared Redis instance. Manual review of the five sites was
+the only protection.
 ### What was traded away?
 A small abstraction layer and a shared-package dependency on the factory.
 The boot assertion is weak on its own: the factory sets the prefix and the
