@@ -479,3 +479,15 @@ prefix fetch a job before the check runs. A check that registered nothing
 throws on purpose; if construction becomes lazy it will fail loudly and need
 revisiting. Prefixes remain logical separation on one Redis instance, not
 separate credentials, quotas or failure domains.
+
+### Follow-up: guard gaps closed (2026-12-14)
+The four gaps listed above are closed before first push. The guard now
+accepts backtick module specifiers, catches export * as, walks strings and
+template literals so a // inside one no longer hides the rest of the line,
+and only allows createBullFactory in apps/<app>/src/bull.ts. It also stops
+flagging new Worker in files that import Worker from worker_threads.
+scripts/check-bull-constructors.test.js (node:test, no dependencies) covers
+20 bypass forms and 7 legitimate forms; the original guard failed 8 of those
+29 tests. Remaining limits: regex literals are not tracked, so a regex
+containing // can still hide the rest of its line, and a module name built
+at runtime is invisible to any static check.
