@@ -1,7 +1,7 @@
-import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { scheduleReminderJobs } from 'shared';
 import { config } from './config';
+import { bull } from './bull';
 import { pool } from './db';
 import { reminderQueue } from './reminderQueue';
 
@@ -15,7 +15,7 @@ connection.on('error', (err) => {
   console.error('Unexpected error on Redis connection (topup)', err);
 });
 
-export const topupQueue = new Queue(TOPUP_QUEUE_NAME, { connection, prefix: config.bullPrefix });
+export const topupQueue = bull.createQueue(TOPUP_QUEUE_NAME, { connection });
 
 export async function runTopup(): Promise<void> {
   const result = await pool.query(`
@@ -57,12 +57,12 @@ export async function runTopup(): Promise<void> {
   console.log(`Top-up complete: ${totalJobsAdded} job-add calls processed across ${result.rows.length} medications (most will be no-ops due to jobId dedup)`);
 }
 
-export const topupWorker = new Worker(
+export const topupWorker = bull.createWorker(
   TOPUP_QUEUE_NAME,
   async () => {
     await runTopup();
   },
-  { connection, prefix: config.bullPrefix }
+  { connection }
 );
 
 topupWorker.on('completed', () => {

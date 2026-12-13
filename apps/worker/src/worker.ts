@@ -1,6 +1,7 @@
-import { Worker, Job } from 'bullmq';
+import { Job } from 'bullmq';
 import IORedis from 'ioredis';
 import { config } from './config';
+import { bull } from './bull';
 import { pool } from './db';
 import { sendReminderEmail } from './email';
 import { REMINDER_QUEUE_NAME, ReminderJobData } from 'shared';
@@ -34,10 +35,9 @@ async function processReminderJob(job: Job<ReminderJobData>): Promise<void> {
   );
 }
 
-const worker = new Worker<ReminderJobData>(REMINDER_QUEUE_NAME, processReminderJob, {
+const worker = bull.createWorker<ReminderJobData>(REMINDER_QUEUE_NAME, processReminderJob, {
   connection,
-  concurrency: 1,
-  prefix: config.bullPrefix
+  concurrency: 1
 });
 
 worker.on('completed', (job) => {

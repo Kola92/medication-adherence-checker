@@ -1,4 +1,4 @@
-import { Queue } from 'bullmq';
+import type { Queue } from 'bullmq';
 import { fromZonedTime } from 'date-fns-tz';
 import { REMINDER_QUEUE_NAME, ReminderJobData } from './queues';
 
