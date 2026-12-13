@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import { config } from './config';
+import { bull } from './bull';
 import { authenticatePlugin } from './plugins/authenticate';
 import { authRoutes } from './routes/auth';
 import { medicationRoutes } from './routes/medications';
@@ -25,6 +26,18 @@ function pingWithTimeout(ms: number): Promise<string> {
 }
 
 const start = async () => {
+  // First statement, before any await. The queue is constructed when its route
+  // module is imported, so it is already registered by the time start() runs.
+  try {
+    const checked = bull.assertPrefixConsistency();
+    app.log.info(
+      `BullMQ prefix "${bull.prefix}" verified on ${checked.queues} queue(s) and ${checked.workers} worker(s)`
+    );
+  } catch (err) {
+    app.log.error(err);
+    process.exit(1);
+  }
+
   await app.register(cors, {
     origin: config.corsOrigin,
     // Required for the browser to send/receive the httpOnly refreshToken
