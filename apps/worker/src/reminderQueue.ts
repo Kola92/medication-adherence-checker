@@ -3,7 +3,8 @@ import IORedis from 'ioredis';
 import { config } from './config';
 import { REMINDER_QUEUE_NAME, ReminderJobData } from 'shared';
 
-const connection = new IORedis(config.redisUrl, {
+// Exported so the health check can PING the same connection the queue uses.
+export const connection = new IORedis(config.redisUrl, {
   maxRetriesPerRequest: null
 });
 

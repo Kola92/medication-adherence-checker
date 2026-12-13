@@ -1,5 +1,15 @@
 import http from 'http';
 import { config } from './config';
+import { connection as redis } from './reminderQueue';
+
+async function pingRedis(ms: number): Promise<void> {
+  await Promise.race([
+    redis.ping(),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`Redis PING timed out after ${ms}ms`)), ms)
+    )
+  ]);
+}
 
 // Render's free tier only offers a Background Worker service type on paid
 // plans - the free tier only has Web Service, Postgres, Redis, and static
@@ -10,8 +20,19 @@ import { config } from './config';
 export function startHealthServer(): void {
   const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok', timestamp: new Date().toISOString() }));
+      const timestamp = new Date().toISOString();
+      // Same reasoning as the API's /health: prove Redis answers, and fail
+      // fast instead of hanging while ioredis queues commands offline.
+      pingRedis(2000)
+        .then(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'ok', redis: 'ok', timestamp }));
+        })
+        .catch((err) => {
+          console.error('Health check: Redis ping failed', err);
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'degraded', redis: 'unreachable', timestamp }));
+        });
       return;
     }
     res.writeHead(404, { 'Content-Type': 'application/json' });
