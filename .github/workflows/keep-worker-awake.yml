@@ -2,12 +2,14 @@
 # reminder jobs fire during a short demo window. Render spins a free web
 # service down after 15 minutes without traffic; this pings it every 10.
 # GitHub may run scheduled jobs late under load, so this is best effort.
+# Minutes 3,13,23... avoid the top of the hour, when GitHub's scheduler
+# is busiest and most likely to delay or drop runs.
 # After KEEP_AWAKE_UNTIL it does nothing; delete this file once done.
 name: Keep worker awake
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '3-59/10 * * * *'
   workflow_dispatch:
 
 env:
