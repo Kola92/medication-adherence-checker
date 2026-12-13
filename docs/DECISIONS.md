@@ -443,3 +443,39 @@ getaddrinfo ENOTFOUND REDIS_URL rather than failing silently -
 corrected by re-pasting fresh from Upstash's console, and the other
 three variables (DATABASE_URL, RESEND_API_KEY, NODE_ENV) were
 re-checked individually to rule out the same mistake elsewhere.
+
+## Decision: Route all BullMQ Queue and Worker construction through one prefix-binding factory
+**Date:** 2026-12-06
+**Component:** packages/shared (bull.ts), apps/api, apps/worker, scripts/check-bull-constructors.js
+### What problem does this solve?
+Queue-prefix isolation (bull in production, bull-dev elsewhere) depended on
+five separate constructor call sites each remembering prefix: config.bullPrefix.
+BullMQ (5.80.9) silently falls back to the prefix "bull" when one is omitted,
+and "bull" is the production prefix, so a missed constructor is harmless in
+production but in a development process quietly writes into the production
+namespace of the shared Redis instance. In a scratch sandbox against a local
+Redis, one bypassing call site in a dev process wrote 8 keys into the
+production namespace. Manual review of the five sites was the only protection.
+### What was traded away?
+A small abstraction layer and a shared-package dependency on the factory.
+The boot assertion is weak on its own: the factory sets the prefix and the
+assertion reads it back, so it only fails if an instance's opts are mutated or
+if nothing registered. Its real value is the registered-nothing check and the
+startup log line as evidence in production. It also cannot see a constructor
+that bypasses the factory (confirmed in testing: it still passed), so a
+separate static guard is needed. Static text matching is evadable by alias,
+namespace import or require(), so the guard controls imports of the
+constructor classes instead. It still cannot stop deliberate evasion such as
+building the module name in a string. Known gaps in the first version of the
+guard, to be closed in a follow-up commit: export * as, template-literal module
+specifiers, and a // inside a string literal hiding the rest of that line from
+the scan. A second createBullFactory call with a hardcoded prefix would also
+pass, so that call should be restricted to the per-app bull.ts files.
+### What breaks if you change it?
+Removing the factory brings back review-only enforcement. Constructing a
+queue directly anywhere outside packages/shared/src/bull.ts fails the guard.
+Moving the boot assertion after any await would let a worker on the wrong
+prefix fetch a job before the check runs. A check that registered nothing
+throws on purpose; if construction becomes lazy it will fail loudly and need
+revisiting. Prefixes remain logical separation on one Redis instance, not
+separate credentials, quotas or failure domains.
