@@ -9,7 +9,7 @@
     "migrate:create": "node-pg-migrate create",
     "migrate:up": "node-pg-migrate up",
     "migrate:down": "node-pg-migrate down",
-    "test": "tsx --test test/attempt-limiter.test.ts test/auth-routes.test.ts test/refresh-rotation.int.test.ts"
+    "test": "tsx --test test/attempt-limiter.test.ts test/config.test.ts test/auth-routes.test.ts test/refresh-rotation.int.test.ts"
   },
   "keywords": [],
   "author": "",

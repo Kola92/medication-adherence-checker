@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test lib/api-client.test.ts"
+    "test": "tsx --test lib/api-client.test.ts next.config.test.ts"
   },
   "dependencies": {
     "next": "16.3.0",
