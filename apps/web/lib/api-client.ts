@@ -88,11 +88,25 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString();
 }
 
-async function rawRequest<T>(path: string, options: RequestOptions, token: string | null): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+// Exported for tests. Content-Type goes on only when there is a body: the
+// API (Fastify) rejects a request that says it carries JSON but sends
+// nothing with 400 FST_ERR_CTP_EMPTY_JSON_BODY, before the route runs. That
+// is what broke Sign out: POST /auth/logout has no body, so the server never
+// revoked the refresh token or cleared its cookie, and the next page load
+// silently signed the user back in.
+export function buildHeaders(options: RequestOptions, token: string | null): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
   if (options.authenticated && token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  return headers;
+}
+
+async function rawRequest<T>(path: string, options: RequestOptions, token: string | null): Promise<T> {
+  const headers = buildHeaders(options, token);
 
   const response = await fetch(buildUrl(path, options.query), {
     method: options.method ?? 'GET',
