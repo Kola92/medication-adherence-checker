@@ -11,12 +11,9 @@ import type {
   ApiErrorBody
 } from './types';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+// Same-origin on purpose: next.config.ts forwards /api/v1/* to the API, so
+// the refresh cookie is first-party (Safari blocks third-party cookies).
 const API_PREFIX = '/api/v1';
-
-if (!API_URL) {
-  throw new Error('NEXT_PUBLIC_API_URL is not set - check apps/web/.env.local');
-}
 
 export class ApiError extends Error {
   constructor(public statusCode: number, message: string) {
@@ -53,7 +50,7 @@ export function setAuthCallbacks(callbacks: {
 let refreshInFlight: Promise<string> | null = null;
 
 async function performRefresh(): Promise<string> {
-  const response = await fetch(`${API_URL}${API_PREFIX}/auth/refresh`, {
+  const response = await fetch(`${API_PREFIX}/auth/refresh`, {
     method: 'POST',
     credentials: 'include' // sends the httpOnly refreshToken cookie
   });
@@ -76,16 +73,18 @@ interface RequestOptions {
   query?: Record<string, string | number | undefined>;
 }
 
-function buildUrl(path: string, query?: RequestOptions['query']): string {
-  const url = new URL(`${API_URL}${API_PREFIX}${path}`);
+// Exported for tests. Returns a path relative to this site.
+export function buildUrl(path: string, query?: RequestOptions['query']): string {
+  const params = new URLSearchParams();
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) {
-        url.searchParams.set(key, String(value));
+        params.set(key, String(value));
       }
     }
   }
-  return url.toString();
+  const search = params.toString();
+  return `${API_PREFIX}${path}${search ? `?${search}` : ''}`;
 }
 
 // Exported for tests. Content-Type goes on only when there is a body: the
@@ -111,10 +110,9 @@ async function rawRequest<T>(path: string, options: RequestOptions, token: strin
   const response = await fetch(buildUrl(path, options.query), {
     method: options.method ?? 'GET',
     headers,
-    // credentials: 'include' is required on EVERY request (not just
-    // refresh) so /auth/logout can also read+clear the httpOnly cookie,
-    // and so /auth/register and /auth/login responses' Set-Cookie header
-    // is actually accepted by the browser cross-origin.
+    // Requests are same-origin now (see next.config.ts), where the browser
+    // sends and accepts cookies by default. 'include' is kept so the cookie
+    // still flows if the API is ever called cross-origin again.
     credentials: 'include',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined
   });

@@ -540,9 +540,26 @@ IP is not shared by every user.
   so accounts can be enumerated (the IP limit slows it); emails are not
   case-normalised; `JWT_REFRESH_SECRET` is required but unused, since
   refresh tokens are random strings, not JWTs; old `refresh_tokens` rows are
-  never deleted; Safari still blocks the cross-site cookie.
+  never deleted.
 ### What breaks if you change it?
 Dropping `replaced_by` breaks reuse detection (rotated and logged-out
 tokens look the same). Setting the grace window to 0 logs users out when
 two tabs refresh together. Removing trustProxy makes every user share one
 IP bucket behind Render, so 20 requests from anyone locks everyone out.
+
+### Follow-up: same-site API proxy for Safari (2026-12-14)
+Safari blocks third-party cookies, and `medication-adherence-checker.vercel.app`
+and `medtrack-api-wuad.onrender.com` are different sites (both parent domains
+are on the Public Suffix List), so Safari users lost their session on every
+reload. `apps/web/next.config.ts` now rewrites `/api/v1/*` to
+`API_PROXY_TARGET` (server-side, read at build, required on Vercel), and
+`apps/web/lib/api-client.ts` calls relative `/api/v1/...` URLs. The cookie
+is first-party, so the API now sets it `SameSite=Lax` (`COOKIE_SAMESITE=none`
+restores the old cross-site mode). Chosen over a custom domain because it is
+free and needs no DNS; a custom domain becomes the better option if one is
+bought for Resend's sending domain.
+Traded away: one extra hop through Vercel on every API call, and Vercel's
+origin timeout (two minutes) now bounds Render cold starts. The API's
+onrender.com URL stays public. `NEXT_PUBLIC_API_URL` is no longer read.
+Existing sessions live on the old cookie domain, so everyone signs in once
+after the switch.

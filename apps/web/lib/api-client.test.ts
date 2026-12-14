@@ -2,8 +2,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.NEXT_PUBLIC_API_URL = 'http://api.example.test';
-
 type Client = typeof import('./api-client');
 
 interface Captured {
@@ -30,7 +28,8 @@ async function captureRequest(call: (client: Client) => Promise<unknown>): Promi
 
 test('sign out sends no Content-Type, so the API does not reject it as an empty JSON body', async () => {
   const { url, init } = await captureRequest((c) => c.apiClient.logout());
-  assert.equal(url, 'http://api.example.test/api/v1/auth/logout');
+  // same-origin: Vercel forwards /api/v1/* to the API (next.config.ts)
+  assert.equal(url, '/api/v1/auth/logout');
   assert.equal(init.method, 'POST');
   assert.equal(init.body, undefined);
   assert.equal(init.credentials, 'include');
@@ -53,4 +52,13 @@ test('buildHeaders adds the bearer token only on authenticated calls', async () 
   const { buildHeaders } = await import('./api-client');
   assert.deepEqual(buildHeaders({ authenticated: true }, 't'), { Authorization: 'Bearer t' });
   assert.deepEqual(buildHeaders({}, 't'), {});
+});
+
+test('URLs are relative to this site, with query values encoded and undefined ones dropped', async () => {
+  const { buildUrl } = await import('./api-client');
+  assert.equal(buildUrl('/medications'), '/api/v1/medications');
+  assert.equal(
+    buildUrl('/medications', { search: 'a b&c', page: 2, skip: undefined }),
+    '/api/v1/medications?search=a+b%26c&page=2'
+  );
 });
