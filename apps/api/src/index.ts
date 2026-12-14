@@ -13,7 +13,8 @@ import { adherenceRoutes } from './routes/adherence';
 import { redisConnection } from './queue';
 
 const app = Fastify({
-  logger: true
+  logger: true,
+  trustProxy: config.trustProxy
 });
 
 function pingWithTimeout(ms: number): Promise<string> {
