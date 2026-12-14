@@ -14,6 +14,35 @@ function requireEnv(key: string): string {
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
 
+// Browser requests reach the API through Vercel's /api/v1 proxy and then
+// Render's own proxy, so without this every request looks like it comes
+// from a proxy IP and the per-IP login limit would be shared by every user.
+// With true, the client IP is the leftmost X-Forwarded-For entry. That
+// entry can be faked by the caller, which is why failed logins are also
+// limited per email. TRUST_PROXY overrides the default: "true", "false",
+// or a hop count like "2".
+export function parseTrustProxy(value: string | undefined, isProduction: boolean): boolean | number {
+  if (value === undefined || value === '') {
+    return isProduction;
+  }
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  const hops = Number(value);
+  if (Number.isInteger(hops) && hops >= 0) return hops;
+  throw new Error(`TRUST_PROXY must be true, false or a hop count, got: ${value}`);
+}
+
+export function parseSameSite(value: string | undefined, isProduction: boolean): 'lax' | 'none' {
+  if (value === undefined || value === '' || value === 'lax') return 'lax';
+  if (value === 'none') {
+    if (!isProduction) {
+      throw new Error('COOKIE_SAMESITE=none needs HTTPS (Secure cookies); only use it with NODE_ENV=production');
+    }
+    return 'none';
+  }
+  throw new Error(`COOKIE_SAMESITE must be lax or none, got: ${value}`);
+}
+
 export const config = {
   port: Number(process.env.PORT) || 4000,
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
@@ -25,12 +54,15 @@ export const config = {
   redisUrl: requireEnv('REDIS_URL'),
   bullPrefix: isProduction ? 'bull' : 'bull-dev',
   nodeEnv,
-  // Local dev: frontend (localhost:3000) and backend (localhost:4000) are
-  // different ports but the same registrable site, so SameSite=Lax works
-  // over plain http. Deployed: Vercel + Render are genuinely different
-  // sites, which requires SameSite=None - and browsers refuse SameSite=None
-  // without Secure, so Secure must be true there. Not a free choice; this
-  // pairing is a browser requirement, not a preference.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY, isProduction),
+  // The browser reaches the API through the web app's own origin: Next
+  // (locally) and Vercel (deployed) forward /api/v1/* here, see
+  // apps/web/next.config.ts. So the refresh cookie is first-party and
+  // SameSite=Lax works everywhere; Lax also keeps other sites from
+  // triggering /auth/refresh or /auth/logout with the user's cookie.
+  // COOKIE_SAMESITE=none is the way back if the frontend ever has to call
+  // the API cross-site again (browsers then require Secure, and Safari
+  // blocks it as a third-party cookie anyway).
   cookieSecure: isProduction,
-  cookieSameSite: (isProduction ? 'none' : 'lax') as 'none' | 'lax'
+  cookieSameSite: parseSameSite(process.env.COOKIE_SAMESITE, isProduction)
 };

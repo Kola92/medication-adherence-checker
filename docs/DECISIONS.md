@@ -490,3 +490,76 @@ scripts/check-bull-constructors.test.js (node:test, no dependencies) covers
 29 tests. Remaining limits: regex literals are not tracked, so a regex
 containing // can still hide the rest of its line, and a module name built
 at runtime is invisible to any static check.
+
+## Decision: Auth hardening - working sign-out, refresh token rotation, login rate limits
+**Date:** 2026-12-14
+**Component:** apps/api (routes/auth.ts, services/auth.ts, services/attempt-limiter.ts, refresh_tokens migration), apps/web (lib/api-client.ts)
+### What problem does this solve?
+Four gaps, three of them found by reading the code, not assumed:
+1. Sign out never worked in the browser. apps/web sent
+   `Content-Type: application/json` on every request, including the
+   bodiless `POST /auth/logout`. Fastify rejects that with
+   `400 FST_ERR_CTP_EMPTY_JSON_BODY` before the route runs, so the refresh
+   token was never revoked and the cookie never cleared; the frontend
+   swallowed the error and the next page load silently refreshed the
+   session. The curl checks in BUILD_LOG passed because curl sent no
+   Content-Type. The client now sends it only when there is a body.
+2. Even when logout ran, `clearCookie` passed only `path`. In production the
+   cookie is `SameSite=None; Secure`; a cross-site clear with the default
+   `SameSite=Lax` and no `Secure` is ignored by browsers. Setting and
+   clearing now share one options function.
+3. `/auth/refresh` did not rotate the refresh token (a deliberate earlier
+   choice), so a stolen token worked for its full 7 days. It now rotates
+   on every refresh, with reuse detection.
+4. Login and register had no rate limit.
+### How rotation works
+One SQL statement revokes the old row, sets `replaced_by` to its successor
+and inserts the successor, keeping the old `expires_at` (sessions still end
+7 days after login, as before). The row lock means concurrent refreshes with
+one token serialise; exactly one rotates. A rotated token presented again
+within 30 seconds gets an access token and no new cookie, if its successor
+is still live: that covers two tabs refreshing at once. After 30 seconds,
+or a token revoked by logout, it is refused. A rotated token presented after
+30 seconds is treated as a stolen copy and every session for that user is
+revoked.
+### Rate limits
+In-memory fixed windows: 20 login or register requests per IP per 15
+minutes, and 5 failed logins per email per 15 minutes (reset on success).
+`trustProxy` is on in production (TRUST_PROXY overrides) so Render's proxy
+IP is not shared by every user.
+### What was traded away?
+- Counters live in one process: a restart resets them, and a second
+  instance would keep its own. Move them to Redis if the API scales out.
+- The leftmost X-Forwarded-For entry can be faked, so the per-IP limit can
+  be dodged; the per-email limit cannot. The per-email limit also lets
+  someone lock a known email out for 15 minutes.
+- A stolen token replayed within 30 seconds of a rotation still gets one
+  15-minute access token.
+- One extra round trip only on failed refreshes (the classification query).
+- Still open, not fixed here: register returns 409 for an existing email,
+  so accounts can be enumerated (the IP limit slows it); emails are not
+  case-normalised; `JWT_REFRESH_SECRET` is required but unused, since
+  refresh tokens are random strings, not JWTs; old `refresh_tokens` rows are
+  never deleted.
+### What breaks if you change it?
+Dropping `replaced_by` breaks reuse detection (rotated and logged-out
+tokens look the same). Setting the grace window to 0 logs users out when
+two tabs refresh together. Removing trustProxy makes every user share one
+IP bucket behind Render, so 20 requests from anyone locks everyone out.
+
+### Follow-up: same-site API proxy for Safari (2026-12-14)
+Safari blocks third-party cookies, and `medication-adherence-checker.vercel.app`
+and `medtrack-api-wuad.onrender.com` are different sites (both parent domains
+are on the Public Suffix List), so Safari users lost their session on every
+reload. `apps/web/next.config.ts` now rewrites `/api/v1/*` to
+`API_PROXY_TARGET` (server-side, read at build, required on Vercel), and
+`apps/web/lib/api-client.ts` calls relative `/api/v1/...` URLs. The cookie
+is first-party, so the API now sets it `SameSite=Lax` (`COOKIE_SAMESITE=none`
+restores the old cross-site mode). Chosen over a custom domain because it is
+free and needs no DNS; a custom domain becomes the better option if one is
+bought for Resend's sending domain.
+Traded away: one extra hop through Vercel on every API call, and Vercel's
+origin timeout (two minutes) now bounds Render cold starts. The API's
+onrender.com URL stays public. `NEXT_PUBLIC_API_URL` is no longer read.
+Existing sessions live on the old cookie domain, so everyone signs in once
+after the switch.

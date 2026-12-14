@@ -9,12 +9,16 @@ export interface AccessTokenPayload {
 
 export function signAccessToken(payload: AccessTokenPayload): string {
   return jwt.sign(payload, config.jwtAccessSecret, {
+    algorithm: 'HS256',
     expiresIn: config.jwtAccessExpiresIn
   });
 }
 
 export function verifyAccessToken(token: string): AccessTokenPayload {
-  return jwt.verify(token, config.jwtAccessSecret) as AccessTokenPayload;
+  // Pin the algorithm instead of trusting the token's own header.
+  return jwt.verify(token, config.jwtAccessSecret, {
+    algorithms: ['HS256']
+  }) as AccessTokenPayload;
 }
 
 export function generateRefreshToken(): string {
