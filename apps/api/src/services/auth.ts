@@ -1,14 +1,29 @@
 import { pool } from '../db';
 import { hashPassword, verifyPassword } from './password';
+import crypto from 'crypto';
 import { signAccessToken, generateRefreshToken, hashRefreshToken } from './tokens';
 import { config } from '../config';
 
+export type AuthErrorCode = 'REFRESH_TOKEN_REUSE';
+
 export class AuthError extends Error {
-  constructor(message: string, public statusCode: number = 401) {
+  constructor(
+    message: string,
+    public statusCode: number = 401,
+    public code?: AuthErrorCode
+  ) {
     super(message);
     this.name = 'AuthError';
   }
 }
+
+// How long an already-rotated refresh token is still accepted. Two tabs can
+// refresh at the same moment with the same cookie: the first one rotates it,
+// the second arrives with the old token a moment later. Inside this window the
+// second gets an access token (the browser already holds the new cookie from
+// the first). Outside it, the old token showing up again means a copy of it
+// is in someone else's hands.
+export const REFRESH_REUSE_GRACE_SECONDS = 30;
 
 interface AuthResult {
   user: { id: string; email: string; name: string; timezone: string };
@@ -101,15 +116,64 @@ export async function loginUser(email: string, password: string): Promise<AuthRe
   };
 }
 
-export async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string }> {
-  const tokenHash = hashRefreshToken(refreshToken);
+export interface RefreshResult {
+  accessToken: string;
+  // Present when the refresh token was rotated. Absent only on the grace
+  // path, where the caller's cookie has already been replaced.
+  refreshToken?: string;
+}
 
+// Swaps a valid refresh token for a new one and returns a fresh access token.
+//
+// The swap is one SQL statement: revoking the old row and inserting its
+// successor happen together, and the old row's lock makes concurrent calls
+// with the same token queue up, so only one of them can rotate it. The new
+// token keeps the old token's expiry, so a session still ends 7 days after
+// login, as it did before rotation existed.
+export async function rotateRefreshToken(refreshToken: string): Promise<RefreshResult> {
+  const tokenHash = hashRefreshToken(refreshToken);
+  const newRefreshToken = generateRefreshToken();
+  const newTokenId = crypto.randomUUID();
+
+  const rotated = await pool.query(
+    `WITH old AS (
+       UPDATE refresh_tokens
+          SET revoked_at = NOW(), replaced_by = $2
+        WHERE token_hash = $1
+          AND revoked_at IS NULL
+          AND expires_at > NOW()
+        RETURNING user_id, expires_at
+     ), fresh AS (
+       INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
+       SELECT $2, user_id, $3, expires_at FROM old
+     )
+     SELECT old.user_id, u.email
+       FROM old
+       JOIN users u ON u.id = old.user_id`,
+    [tokenHash, newTokenId, hashRefreshToken(newRefreshToken)]
+  );
+
+  if (rotated.rows.length > 0) {
+    const { user_id: userId, email } = rotated.rows[0];
+    return {
+      accessToken: signAccessToken({ userId, email }),
+      refreshToken: newRefreshToken
+    };
+  }
+
+  // Not rotated: work out why. Only failures pay for this second query.
   const result = await pool.query(
-    `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email
-     FROM refresh_tokens rt
-     JOIN users u ON u.id = rt.user_id
-     WHERE rt.token_hash = $1`,
-    [tokenHash]
+    `SELECT rt.user_id,
+            u.email,
+            rt.replaced_by IS NOT NULL AS rotated,
+            rt.revoked_at > NOW() - make_interval(secs => $2) AS in_grace,
+            successor.revoked_at IS NULL AS successor_live,
+            rt.expires_at <= NOW() AS expired
+       FROM refresh_tokens rt
+       JOIN users u ON u.id = rt.user_id
+       LEFT JOIN refresh_tokens successor ON successor.id = rt.replaced_by
+      WHERE rt.token_hash = $1`,
+    [tokenHash, REFRESH_REUSE_GRACE_SECONDS]
   );
 
   if (result.rows.length === 0) {
@@ -118,16 +182,38 @@ export async function refreshAccessToken(refreshToken: string): Promise<{ access
 
   const row = result.rows[0];
 
-  if (row.revoked_at) {
-    throw new AuthError('Refresh token has been revoked');
-  }
-
-  if (new Date(row.expires_at) < new Date()) {
+  if (row.expired) {
     throw new AuthError('Refresh token has expired');
   }
 
-  const accessToken = signAccessToken({ userId: row.user_id, email: row.email });
-  return { accessToken };
+  if (row.rotated && row.in_grace) {
+    // The grace window only covers a token whose successor is still live.
+    // If the user signed out right after the rotation, the old token must
+    // not bring the session back.
+    if (!row.successor_live) {
+      throw new AuthError('Refresh token has been revoked');
+    }
+    return { accessToken: signAccessToken({ userId: row.user_id, email: row.email }) };
+  }
+
+  if (row.rotated) {
+    // Replay of a token that was already swapped out. Either the real user
+    // or an attacker holds a copy; there is no way to tell which, so end
+    // every session this user has and make them sign in again.
+    await revokeAllRefreshTokens(row.user_id);
+    throw new AuthError('Refresh token has been revoked', 401, 'REFRESH_TOKEN_REUSE');
+  }
+
+  // revoked by logout (the UPDATE above only skips a live token if it is
+  // revoked or expired, and expired was handled first)
+  throw new AuthError('Refresh token has been revoked');
+}
+
+export async function revokeAllRefreshTokens(userId: string): Promise<void> {
+  await pool.query(
+    `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+    [userId]
+  );
 }
 
 export async function revokeRefreshToken(refreshToken: string): Promise<void> {
