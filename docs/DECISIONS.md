@@ -563,3 +563,35 @@ origin timeout (two minutes) now bounds Render cold starts. The API's
 onrender.com URL stays public. `NEXT_PUBLIC_API_URL` is no longer read.
 Existing sessions live on the old cookie domain, so everyone signs in once
 after the switch.
+
+### Follow-up: the smaller items left open (2026-12-15)
+Four of the five items in "Still open" above, plus one found in the code:
+- **Emails are lowercased.** `normaliseEmail` in `services/auth.ts` trims and
+  lowercases every email the API stores or looks up, and migration
+  `1797361200000_lowercase-user-emails` lowercases existing rows and adds a
+  CHECK (`users_email_lowercase`) so nothing stores mixed case again. If two
+  existing accounts differ only in case the migration stops and says how
+  many; merging them is left to a person.
+- **Login costs the same for an unknown email.** It used to return before
+  bcrypt when the email had no account, so the response time showed which
+  emails exist. It now checks the password against a dummy hash made once at
+  the real cost.
+- **`JWT_REFRESH_SECRET` is gone.** Refresh tokens are random strings, not
+  JWTs, so it was required and never read. A leftover value is ignored.
+- **Expired `refresh_tokens` rows are deleted** at API start-up and every 24
+  hours (`deleteExpiredRefreshTokens`). A rotation chain shares one
+  `expires_at`, so a chain goes in one statement, and an expired token was
+  already refused before its other columns were read.
+- **Sign-up still answers 409 for a registered email, on purpose.** Hiding it
+  needs a sign-up that says "check your inbox" for both cases, which needs
+  email to real users. The worker sends from Resend's test address, which
+  only delivers to the Resend account owner, so that flow cannot work
+  without a sending domain. Instead sign-ups get their own limit: 5 per IP
+  per hour, on top of the shared 20 per 15 minutes. That turns bulk checking
+  into 5 emails an hour per IP. Revisit with email verification once a
+  domain is bought (the same domain would also suit the Safari proxy, above).
+
+Traded away: an email typed in mixed case is stored lowercased, so the
+letter case a user typed is not kept. Five sign-ups an hour from one IP is
+tight for a shared office or school network. The access token still lives
+up to 15 minutes after logout, by design.
