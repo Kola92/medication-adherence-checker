@@ -8,7 +8,6 @@
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL || 'postgres://unused:unused@127.0.0.1:1/unused';
 process.env.JWT_ACCESS_SECRET = 'test-access-secret-not-used-anywhere-real';
-process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-not-used-anywhere-real';
 process.env.REDIS_URL = 'redis://127.0.0.1:1';
 delete process.env.NODE_ENV;
 delete process.env.TRUST_PROXY;

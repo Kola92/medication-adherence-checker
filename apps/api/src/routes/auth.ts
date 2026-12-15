@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as authService from '../services/auth';
-import { AuthError } from '../services/auth';
+import { AuthError, normaliseEmail } from '../services/auth';
 import { AttemptLimiter } from '../services/attempt-limiter';
 import { config } from '../config';
 import { pool } from '../db';
@@ -64,9 +64,17 @@ function clearRefreshCookie(reply: FastifyReply) {
 // Login and register both cost a bcrypt hash (about a quarter of a second of
 // CPU at cost 12), so both count against the per-IP limit. Wrong passwords
 // also count against the email, which still holds if the IP is faked.
+//
+// Sign-up answers 409 for an email that already has an account, so it tells
+// anyone whether an email is registered. Hiding that needs a "check your
+// inbox" sign-up, which needs email to real users, and the worker can only
+// send from Resend's test address (it delivers to the account owner only).
+// Until a sending domain exists, sign-ups get their own, tighter per-IP
+// limit so the 409 can't be used to check emails in bulk.
 export const AUTH_LIMITS = {
   perIp: { limit: 20, windowMs: 15 * 60 * 1000 },
-  failedLoginsPerEmail: { limit: 5, windowMs: 15 * 60 * 1000 }
+  failedLoginsPerEmail: { limit: 5, windowMs: 15 * 60 * 1000 },
+  registrationsPerIp: { limit: 5, windowMs: 60 * 60 * 1000 }
 };
 
 type AuthService = Pick<
@@ -79,11 +87,8 @@ type AuthService = Pick<
 export interface AuthRoutesOptions {
   ipLimiter?: AttemptLimiter;
   emailLimiter?: AttemptLimiter;
+  registerLimiter?: AttemptLimiter;
   service?: AuthService;
-}
-
-function emailKey(email: string): string {
-  return email.trim().toLowerCase();
 }
 
 function tooManyAttempts(reply: FastifyReply, retryAfterSeconds: number) {
@@ -96,6 +101,8 @@ function tooManyAttempts(reply: FastifyReply, retryAfterSeconds: number) {
 export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions = {}) {
   const ipLimiter = opts.ipLimiter ?? new AttemptLimiter(AUTH_LIMITS.perIp);
   const emailLimiter = opts.emailLimiter ?? new AttemptLimiter(AUTH_LIMITS.failedLoginsPerEmail);
+  const registerLimiter =
+    opts.registerLimiter ?? new AttemptLimiter(AUTH_LIMITS.registrationsPerIp);
   const { registerUser, loginUser, rotateRefreshToken, revokeRefreshToken } =
     opts.service ?? authService;
 
@@ -123,6 +130,13 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions =
       return reply;
     }
 
+    const registerWait = registerLimiter.retryAfterSeconds(request.ip);
+    if (registerWait > 0) {
+      request.log.warn({ ip: request.ip }, 'Auth rate limit hit (sign-up)');
+      return tooManyAttempts(reply, registerWait);
+    }
+    registerLimiter.hit(request.ip);
+
     try {
       const result = await registerUser(email, password, name, timezone);
       setRefreshCookie(reply, result.refreshToken);
@@ -143,7 +157,7 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions =
       return reply;
     }
 
-    const key = emailKey(email);
+    const key = normaliseEmail(email);
     const emailWait = emailLimiter.retryAfterSeconds(key);
     if (emailWait > 0) {
       request.log.warn({ ip: request.ip }, 'Auth rate limit hit (email)');
