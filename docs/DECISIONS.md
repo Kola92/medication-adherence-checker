@@ -595,3 +595,30 @@ Traded away: an email typed in mixed case is stored lowercased, so the
 letter case a user typed is not kept. Five sign-ups an hour from one IP is
 tight for a shared office or school network. The access token still lives
 up to 15 minutes after logout, by design.
+
+## npm audit clean-up (15 Dec 2026)
+
+Render's build reported 17 vulnerable packages (8 moderate, 7 high, 2
+critical). Fixed with upgrades inside each package's major version only:
+- **next 16.3.0 -> 16.4.6** (and eslint-config-next to match). Critical:
+  several remote code execution and cache-leak advisories, all fixed by
+  16.4.5. Took the 16.4 line instead of 16.5.2, which came out the same day.
+- **fastify ^5.10.0 -> ^5.12.10.** High: auth bypass through malformed URLs
+  reaching not-found handlers, schema validation bypasses, and
+  X-Forwarded-* spoofing with a hop-count `trustProxy`. Also pulls patched
+  fast-uri (used by fastify's validator and serializer).
+- **node-pg-migrate ^9.0.0 -> ^9.0.1** so it can use glob 14 (glob and
+  minimatch moderate advisories; migration CLI only).
+- `npm audit fix` (no `--force`) for the rest: sharp (Next's image library),
+  source-map-js (build only), and dev-only tooling: cross-spawn (the
+  critical one, Windows-only, used by eslint), brace-expansion, js-yaml,
+  zod, typescript-eslint.
+
+Result: `npm audit` reports 0 vulnerabilities.
+
+One code change came with fastify 5.12: it no longer accepts a hop count
+for `trustProxy` (the types drop `number`, and at run time a number now
+trusts no proxy). `TRUST_PROXY` used to accept a hop count, so
+`parseTrustProxy` now accepts only "true" or "false" and refuses anything
+else at start-up. Production leaves it unset (true), so nothing changes
+there.
