@@ -48,7 +48,9 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
   databaseUrl: requireEnv('DATABASE_URL'),
   jwtAccessSecret: requireEnv('JWT_ACCESS_SECRET'),
-  jwtRefreshSecret: requireEnv('JWT_REFRESH_SECRET'),
+  // Refresh tokens are random strings stored as SHA-256 hashes, not JWTs, so
+  // there is no refresh secret. JWT_REFRESH_SECRET used to be required here
+  // and was never read; a leftover value in .env or on Render is ignored.
   jwtAccessExpiresIn: '15m' as const,
   jwtRefreshExpiresInDays: 7,
   redisUrl: requireEnv('REDIS_URL'),

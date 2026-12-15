@@ -31,6 +31,24 @@ interface AuthResult {
   refreshToken: string;
 }
 
+// Emails are stored lowercased (a CHECK constraint enforces it, see migration
+// 1797361200000_lowercase-user-emails), so "Kola@x.com" and "kola@x.com" are
+// one account. Strictly, the part before the @ may be case-sensitive, but no
+// mainstream provider treats it that way, and two accounts that differ only
+// in case are a support problem, not a feature.
+export function normaliseEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+// Login must cost the same whether or not the email exists, or the response
+// time tells an attacker which emails have accounts. An unknown email is
+// checked against this hash, made once with the same cost as real ones.
+let dummyPasswordHash: Promise<string> | undefined;
+function getDummyPasswordHash(): Promise<string> {
+  dummyPasswordHash ??= hashPassword(crypto.randomBytes(32).toString('hex'));
+  return dummyPasswordHash;
+}
+
 const VALID_TIMEZONES = new Set(Intl.supportedValuesOf('timeZone'));
 const DEFAULT_TIMEZONE = 'Africa/Lagos';
 
@@ -78,7 +96,7 @@ export async function registerUser(
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (email) DO NOTHING
      RETURNING id, email, name, timezone`,
-    [email, passwordHash, name, resolvedTimezone]
+    [normaliseEmail(email), passwordHash, name, resolvedTimezone]
   );
 
   if (result.rows.length === 0) {
@@ -94,10 +112,11 @@ export async function registerUser(
 export async function loginUser(email: string, password: string): Promise<AuthResult> {
   const result = await pool.query(
     'SELECT id, email, name, password_hash, timezone FROM users WHERE email = $1',
-    [email]
+    [normaliseEmail(email)]
   );
 
   if (result.rows.length === 0) {
+    await verifyPassword(password, await getDummyPasswordHash());
     throw new AuthError('Invalid email or password');
   }
 
@@ -222,4 +241,13 @@ export async function revokeRefreshToken(refreshToken: string): Promise<void> {
     `UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL`,
     [tokenHash]
   );
+}
+
+// Expired rows are dead weight: an expired token is refused before anything
+// looks at its row's other columns, and a rotation chain shares one
+// expires_at, so a whole chain expires (and goes) together. Called by the API
+// at start-up and once a day after that.
+export async function deleteExpiredRefreshTokens(): Promise<number> {
+  const result = await pool.query('DELETE FROM refresh_tokens WHERE expires_at <= NOW()');
+  return result.rowCount ?? 0;
 }

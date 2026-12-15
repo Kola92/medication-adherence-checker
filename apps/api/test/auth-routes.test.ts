@@ -56,6 +56,7 @@ beforeEach(async () => {
     prefix: '/api/v1',
     ipLimiter: new AttemptLimiter(AUTH_LIMITS.perIp),
     emailLimiter: new AttemptLimiter(AUTH_LIMITS.failedLoginsPerEmail),
+    registerLimiter: new AttemptLimiter(AUTH_LIMITS.registrationsPerIp),
     service: fake.service
   });
 });
@@ -135,6 +136,30 @@ test('login and register share a per-IP limit', async () => {
 
   // another IP is unaffected
   assert.equal((await login(USER.email, GOOD_PASSWORD, '203.0.113.78')).statusCode, 200);
+});
+
+function register(email: string, ip: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email, password: 'long enough pw', name: 'New' },
+    remoteAddress: ip
+  });
+}
+
+test('register: the 6th sign-up from one IP in an hour gets 429', async () => {
+  const ip = '203.0.113.50';
+  for (let i = 0; i < AUTH_LIMITS.registrationsPerIp.limit; i++) {
+    assert.equal((await register(`new${i}@example.test`, ip)).statusCode, 201);
+  }
+  const blocked = await register('one-more@example.test', ip);
+  assert.equal(blocked.statusCode, 429);
+  assert.ok(Number(blocked.headers['retry-after']) > 15 * 60, 'waits out the hour, not 15 minutes');
+  assert.equal(fake.calls.register, AUTH_LIMITS.registrationsPerIp.limit);
+
+  // sign-in from that IP and sign-up from another IP are unaffected
+  assert.equal((await login(USER.email, GOOD_PASSWORD, ip)).statusCode, 200);
+  assert.equal((await register('elsewhere@example.test', '203.0.113.51')).statusCode, 201);
 });
 
 test('refresh: sends the rotated token back as the cookie', async () => {

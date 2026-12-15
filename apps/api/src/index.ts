@@ -11,6 +11,7 @@ import { userMedicationRoutes } from './routes/user-medications';
 import { doseLogRoutes } from './routes/dose-logs';
 import { adherenceRoutes } from './routes/adherence';
 import { redisConnection } from './queue';
+import { deleteExpiredRefreshTokens } from './services/auth';
 
 const app = Fastify({
   logger: true,
@@ -24,6 +25,21 @@ function pingWithTimeout(ms: number): Promise<string> {
       setTimeout(() => reject(new Error(`Redis PING timed out after ${ms}ms`)), ms)
     )
   ]);
+}
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+// Removes expired refresh_tokens rows. Runs once at start-up (the free Render
+// instance restarts after every idle spin-down, so this alone keeps the table
+// small) and every 24 hours while the process stays up. A failure is logged
+// and never stops the API: the rows are harmless, only wasted space.
+async function sweepExpiredRefreshTokens() {
+  try {
+    const deleted = await deleteExpiredRefreshTokens();
+    app.log.info(`Deleted ${deleted} expired refresh token row(s)`);
+  } catch (err) {
+    app.log.error({ err }, 'Could not delete expired refresh tokens');
+  }
 }
 
 const start = async () => {
@@ -83,6 +99,10 @@ const start = async () => {
     app.log.error(err);
     process.exit(1);
   }
+
+  void sweepExpiredRefreshTokens();
+  // unref: the timer alone must not keep the process alive at shutdown.
+  setInterval(() => void sweepExpiredRefreshTokens(), ONE_DAY_MS).unref();
 };
 
 start();
