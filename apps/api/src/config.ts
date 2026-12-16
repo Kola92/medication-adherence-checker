@@ -19,17 +19,17 @@ const isProduction = nodeEnv === 'production';
 // from a proxy IP and the per-IP login limit would be shared by every user.
 // With true, the client IP is the leftmost X-Forwarded-For entry. That
 // entry can be faked by the caller, which is why failed logins are also
-// limited per email. TRUST_PROXY overrides the default: "true", "false",
-// or a hop count like "2".
-export function parseTrustProxy(value: string | undefined, isProduction: boolean): boolean | number {
+// limited per email. TRUST_PROXY overrides the default: "true" or "false".
+// Hop counts like "2" are refused: Fastify 5.12 stopped supporting them
+// (a number now trusts no proxy at all, see GHSA-3m5p-2c4r-xxw2), so a
+// number here would silently turn the per-IP limit into one shared limit.
+export function parseTrustProxy(value: string | undefined, isProduction: boolean): boolean {
   if (value === undefined || value === '') {
     return isProduction;
   }
   if (value === 'true') return true;
   if (value === 'false') return false;
-  const hops = Number(value);
-  if (Number.isInteger(hops) && hops >= 0) return hops;
-  throw new Error(`TRUST_PROXY must be true, false or a hop count, got: ${value}`);
+  throw new Error(`TRUST_PROXY must be true or false, got: ${value}`);
 }
 
 export function parseSameSite(value: string | undefined, isProduction: boolean): 'lax' | 'none' {

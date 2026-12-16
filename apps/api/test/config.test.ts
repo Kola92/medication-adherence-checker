@@ -19,6 +19,7 @@ test('trustProxy follows NODE_ENV unless TRUST_PROXY says otherwise', () => {
   assert.equal(parseTrustProxy(undefined, true), true);
   assert.equal(parseTrustProxy(undefined, false), false);
   assert.equal(parseTrustProxy('false', true), false);
-  assert.equal(parseTrustProxy('2', true), 2);
+  assert.equal(parseTrustProxy('true', false), true);
+  assert.throws(() => parseTrustProxy('2', true), /true or false/);
   assert.throws(() => parseTrustProxy('yes', true), /TRUST_PROXY/);
 });
