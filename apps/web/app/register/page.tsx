@@ -10,6 +10,7 @@ import { FormField } from '@/components/FormField';
 import { PasswordInput } from '@/components/PasswordInput';
 import { PageSpinner } from '@/components/PageSpinner';
 import { validateEmail, validatePassword, validateName, allValid } from '@/lib/validation';
+import { Logo } from '@/components/Logo';
 
 // Browser-native, matches the server's own validation source
 // (Intl.supportedValuesOf('timeZone') in apps/api/src/services/auth.ts) -
@@ -70,6 +71,9 @@ export default function RegisterPage() {
       <div className="flex flex-1 items-center justify-center px-4 pb-16">
         <div className="w-full max-w-sm">
           <div className="mb-8 text-center">
+            <div className="mb-4 flex justify-center">
+              <Logo size={48} />
+            </div>
             <h1 className="text-2xl font-semibold text-foreground">Create your account</h1>
             <p className="mt-2 text-sm text-muted">Start tracking your medications</p>
           </div>

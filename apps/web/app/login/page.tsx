@@ -10,6 +10,7 @@ import { FormField } from '@/components/FormField';
 import { PasswordInput } from '@/components/PasswordInput';
 import { PageSpinner } from '@/components/PageSpinner';
 import { validateEmail, allValid } from '@/lib/validation';
+import { Logo } from '@/components/Logo';
 
 export default function LoginPage() {
   const { user, isLoading, login } = useAuth();
@@ -64,6 +65,9 @@ export default function LoginPage() {
       <div className="flex flex-1 items-center justify-center px-4 pb-16">
         <div className="w-full max-w-sm">
           <div className="mb-8 text-center">
+            <div className="mb-4 flex justify-center">
+              <Logo size={48} />
+            </div>
             <h1 className="text-2xl font-semibold text-foreground">Welcome back</h1>
             <p className="mt-2 text-sm text-muted">Sign in to manage your medications</p>
           </div>

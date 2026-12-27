@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { PageSpinner } from '@/components/PageSpinner';
+import { Logo } from '@/components/Logo';
 
 // Shared shell for every /dashboard/* route: auth protection (mirror of
 // login/register's redirect logic, but inverted - here we redirect AWAY
@@ -42,9 +43,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen bg-background">
       <header className="border-b border-border px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold text-foreground">MedTrack</p>
-            <p className="text-xs text-muted">Hi, {user.name}</p>
+          <div className="flex items-center gap-3">
+            <Logo size={36} />
+            <div>
+              <p className="font-semibold text-foreground">MedTrack</p>
+              <p className="text-xs text-muted">Hi, {user.name}</p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <ThemeToggle />
