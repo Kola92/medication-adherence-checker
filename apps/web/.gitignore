@@ -40,3 +40,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# coding-agent guidance files that next dev writes on its own
+/AGENTS.md
+/CLAUDE.md
