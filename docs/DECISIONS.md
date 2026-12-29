@@ -138,7 +138,7 @@ Precision for recall, in a bounded, explicit way. `NEGATIVE_PATTERNS` is a
 keyword list (phrases like "without evidence of clinically significant,"
 "no dose adjustment necessary") — not NLP, not sentiment analysis, not an
 LLM call. It will not catch every negation phrasing an FDA label could use;
-it only catches phrasings we've actually seen in the 92-drug corpus. That's
+it only catches phrasings I've actually seen in the 92-drug corpus. That's
 a deliberate scope limit, not an oversight — building a general negation
 classifier is out of proportion to a $0-budget, 92-drug demo, and a keyword
 filter is auditable in a way a black-box classifier isn't (relevant for a
