@@ -338,7 +338,7 @@ function classifyExcerpt(excerpt: string): 'text-scan-warning' | 'text-scan-reas
 }
 ```
 
-Verified against three live cases before committing: warfarin+ibuprofen (curated tier, unaffected — control case), lisinopril+digoxin (correctly reclassified `text-scan-reassuring`), phenytoin+digoxin (correctly remained `text-scan-warning`, confirming the filter doesn't over-suppress genuine warnings). Committed as `045214c`.
+Verified against three live cases before committing: warfarin+ibuprofen (curated tier, unaffected — control case), lisinopril+digoxin (correctly reclassified `text-scan-reassuring`), phenytoin+digoxin (correctly remained `text-scan-warning`, confirming the filter doesn't over-suppress genuine warnings). Committed as `24dc9a8`.
 
 This fix, and its trade-offs, were later written up formally in `docs/DECISIONS.md` (finalized at the very start of stage 2, see below) with an explicit "what breaks if changed" analysis: removing `NEGATIVE_PATTERNS` reverts to the original bug; growing the drug corpus past 92 will surface *new* negation phrasings the filter hasn't seen, since it's reactive to observed cases, not a general negation classifier — any future drug-list expansion should include a manual review pass over unusually-worded negative results; and collapsing the two tier labels back into one on the API response would silently remove the (not-yet-built) frontend's ability to visually distinguish a warning from a reassurance. The trade-off named explicitly: precision for recall, in a bounded, auditable way — not NLP, not an LLM call, a keyword list whose limits are known and stated rather than hidden behind a black box.
 
@@ -354,7 +354,7 @@ I then wrote the `docs/DECISIONS.md` entry for the reassuring-vs-warning fix, wi
 1. Fill in the actual date.
 2. Add a sentence to the **Verification** section making clear the bug was caught through my own manual live testing against real data — not through code review or design anticipation — since that's a genuine, worth-keeping part of the interview narrative.
 
-The finalized entry (component: `apps/api/src/services/interactions.ts`, related commit `045214c`) followed the standard problem/traded-away/breaks-if-changed structure, plus the three verified test cases, plus the added verification-provenance sentence.
+The finalized entry (component: `apps/api/src/services/interactions.ts`, related commit `24dc9a8`) followed the standard problem/traded-away/breaks-if-changed structure, plus the three verified test cases, plus the added verification-provenance sentence.
 
 **One new standing workflow rule was set at the very end of stage 1**, after I noticed the inefficiency: **all file/directory creation and edits happen exclusively via Git Bash command blocks** (`cat > path << 'EOF'`, `str_replace`-equivalent, `mkdir`, etc.) — never by manually opening VS Code and pasting content. This was confirmed as the only mode of working for the rest of the project, no exceptions.
 
@@ -529,7 +529,7 @@ Before trusting `scheduleDailyTopup()`'s idempotency, it was verified directly r
 
 Cleanup followed the same standing discipline: all throwaway test scripts removed (keeping only the reusable `count-jobs-for-medication.ts`), the test user and its DB rows deleted with cascade confirmed (0 rows in both `users` and `user_medications`), and all 29 orphaned Redis jobs explicitly deleted and reconfirmed at 0 — not left to expire naturally.
 
-**Commit `8b3a0e2`** covered the top-up job in full: `topup.ts`, `reminderQueue.ts` (a new `Queue` instance for the worker side — previously the worker only had a `Worker` consumer, never a producer, and top-up genuinely needs to add jobs), `index.ts` as the real process entrypoint, `package.json` dev/build/start scripts (closing a real deployment blocker — the compiled worker previously had no way to actually be run), and the test/ops scripts. A `docs/DECISIONS.md` entry was written in the established three-question format immediately after, documenting both the design and the unplanned-but-valuable rolling-window-advance result.
+**Commit `6bd69cf`** covered the top-up job in full: `topup.ts`, `reminderQueue.ts` (a new `Queue` instance for the worker side — previously the worker only had a `Worker` consumer, never a producer, and top-up genuinely needs to add jobs), `index.ts` as the real process entrypoint, `package.json` dev/build/start scripts (closing a real deployment blocker — the compiled worker previously had no way to actually be run), and the test/ops scripts. A `docs/DECISIONS.md` entry was written in the established three-question format immediately after, documenting both the design and the unplanned-but-valuable rolling-window-advance result.
 
 ### 2. Full route-surface audit before any frontend code
 
@@ -551,7 +551,7 @@ Checking the actual current CORS/middleware config before editing (never assumed
 - **Logout:** `204`, and the `Set-Cookie` response actually expires the cookie (`Max-Age=0`, `Expires=1970`), not just an empty value.
 - **Revocation:** the same now-logged-out cookie was replayed from the jar and correctly rejected with `401 "Refresh token has been revoked"` — proving server-side revocation is real, not a client-side-only clear a stale browser tab could bypass.
 
-Committed as `4f36234` with test users created and cleaned up via a dedicated script.
+Committed as `99a0179` with test users created and cleaned up via a dedicated script.
 
 ### 4. `GET /auth/me` — closing a real gap found while designing session restore
 
@@ -617,7 +617,7 @@ Mid-session, a login attempt returned a genuine 500. Rather than assume it was r
 
 **The 0-of-0 adherence display.** The adherence card on a same-day-created medication showed `0 of 0 doses taken · 2026-08-19 to 2026-08-18` — a date range that visually looks inverted (start after end) alongside a confusing zero. This was **checked against the adherence query's own known design before being treated as a bug**: the window deliberately computes as `CURRENT_DATE - days` to `CURRENT_DATE - 1` — "yesterday and earlier only," since today's doses haven't fully passed yet (the "silence counts as missed" design locked in stage 2). A medication created today, with today also being "today," genuinely has zero days in a window that ends yesterday — `GREATEST(startedAt, ...)` computing a start date later than the end date is a correct side effect, not a bug. Confirmed correct, but still flagged as a real UX gap: even "correct" output reading as backwards and empty is confusing to a real user with no context for why. **Fix:** an explicit `totalSlots === 0` check added before the percentage display, showing "No adherence data yet" instead of a raw, confusing `0 of 0`.
 
-Commit `01a5724` covered the full detail page and `ConfirmButton`, with the commit message documenting the four API integrations, the 409-conflict handling, and the adherence UX fix — landed and pushed cleanly, confirmed via `git log --stat` against a garbled terminal echo that turned out to be cosmetic only.
+Commit `29a5b54` covered the full detail page and `ConfirmButton`, with the commit message documenting the four API integrations, the 409-conflict handling, and the adherence UX fix — landed and pushed cleanly, confirmed via `git log --stat` against a garbled terminal echo that turned out to be cosmetic only.
 
 ### 13. Recurring process gotchas, reinforced this session
 
@@ -628,7 +628,7 @@ Commit `01a5724` covered the full detail page and `ConfirmButton`, with the comm
 
 ### 14. End-of-stage state and hand-over to stage 4
 
-Stage 3 ended with `ConfirmButton.tsx` and `app/dashboard/[id]/page.tsx` staged but not yet committed — closed out as the first action of stage 4 (commit `01a5724`, confirmed pushed).
+Stage 3 ended with `ConfirmButton.tsx` and `app/dashboard/[id]/page.tsx` staged but not yet committed — closed out as the first action of stage 4 (commit `29a5b54`, confirmed pushed).
 
 **Shipped this stage:** the top-up job's live verification (closing out the reminder pipeline entirely), the httpOnly-cookie auth upgrade with full live `curl` verification, `GET /auth/me`, the full `apps/web` auth/theming/accessibility foundation, `/login` and `/register` (with two real bugs found and fixed), the dashboard shell and list page, `/dashboard/add`, and `/dashboard/[id]` (with a third real UX bug found and fixed).
 
@@ -639,7 +639,7 @@ Stage 3 ended with `ConfirmButton.tsx` and `app/dashboard/[id]/page.tsx` staged 
 
 ### 1. Closing out stage 3
 
-Stage 4 opened with the two carry-over items from stage 3: `ConfirmButton.tsx` and `app/dashboard/[id]/page.tsx` were staged but uncommitted - confirmed via `git status` and landed as commit `01a5724`. The stage 3 section of this file was then written in full from my stage 3 notes, replacing the placeholder stub, verified line-count-exact (516 -> 636, +120 lines matching the drafted section) before committing as `4a5a292`.
+Stage 4 opened with the two carry-over items from stage 3: `ConfirmButton.tsx` and `app/dashboard/[id]/page.tsx` were staged but uncommitted - confirmed via `git status` and landed as commit `29a5b54`. The stage 3 section of this file was then written in full from my stage 3 notes, replacing the placeholder stub, verified line-count-exact (516 -> 636, +120 lines matching the drafted section) before committing as `102320d`.
 
 ### 2. `/dashboard/interactions` - standalone interaction checker
 
@@ -746,7 +746,7 @@ All 5 sites confirmed correct via full `cat -n` review before moving on. Both `a
 
 Restarted both `apps/api` and `apps/worker`. The worker's daily top-up job correctly did **not** fire immediately on this boot - a real, confirmed-expected result rather than a regression: the old immediate-firing behavior in prior sessions was an overdue repeatable job under the now-isolated `bull` prefix; a brand-new `bull-dev` job has no backlog and correctly waits for its real next scheduled time (03:00 UTC). Producer-side isolation verified directly rather than waiting for 3am: added a real test medication (acetaminophen) through the running app - `POST /user-medications` returned `201` with `jobsScheduled: 14`, confirming `apps/api`'s queue producer scheduled real jobs under the new prefix with no errors.
 
-Decision logged to `docs/DECISIONS.md` in the standing three-question format, including the explicit flag that Render's `NODE_ENV=production` setting needed live verification, not just assumption. Committed as `8b32cb7` (7 files changed, 56 insertions(+), 6 deletions(-)) - the commit message itself documents the unexplained `queue.ts` revert honestly rather than omitting it. Post-push, verified the actual pushed commit object (not just the local working copy) contained the fix: `git show 8b32cb7:apps/api/src/queue.ts` confirmed the `prefix` line was genuinely in the remote history, given how much trouble that specific file had caused.
+Decision logged to `docs/DECISIONS.md` in the standing three-question format, including the explicit flag that Render's `NODE_ENV=production` setting needed live verification, not just assumption. Committed as `ae3b22b` (7 files changed, 56 insertions(+), 6 deletions(-)) - the commit message itself documents the unexplained `queue.ts` revert honestly rather than omitting it. Post-push, verified the actual pushed commit object (not just the local working copy) contained the fix: `git show ae3b22b:apps/api/src/queue.ts` confirmed the `prefix` line was genuinely in the remote history, given how much trouble that specific file had caused.
 
 ### 6. Pre-deployment code check: host binding
 
@@ -791,7 +791,7 @@ Verified independently, not just from the deploy log: `curl -i https://medtrack-
 
 Render's free tier has no Background Worker service type - only Web Service, Postgres, Redis, and static sites get free instances, confirmed directly against current docs rather than assumed. Rather than fold apps/worker into apps/api's process (which would work but undermine the project's explicit goal of demonstrating distributed job processing for fintech interviews), the decision was made to deploy apps/worker as a second free Web Service, with a bare HTTP health endpoint added purely to satisfy Render's health-check requirement - logged to DECISIONS.md before touching any code, in the standing three-question format, including the honest tradeoff that free Web Services spin down on inactivity and now need an external uptime pinger to keep scheduled reminders firing on time.
 
-**Implementation:** a plain node:http server (apps/worker/src/health.ts, no Express/Fastify - a single route didn't justify a new dependency in a process that otherwise had none), GET /health returning 200, started alongside the existing worker/topup startup in index.ts. apps/worker/src/config.ts gained a port field mirroring apps/api's existing PORT-with-fallback pattern. This surfaced a real local bug in the process: apps/worker/.env already had PORT=4000 set, identical to apps/api's port - both would have failed to bind if run together locally. Not a production issue (Render injects its own PORT per service), but would have silently broken local dev the next time both services ran at once. Fixed to the 4001 fallback and verified live before committing (155bf0a).
+**Implementation:** a plain node:http server (apps/worker/src/health.ts, no Express/Fastify - a single route didn't justify a new dependency in a process that otherwise had none), GET /health returning 200, started alongside the existing worker/topup startup in index.ts. apps/worker/src/config.ts gained a port field mirroring apps/api's existing PORT-with-fallback pattern. This surfaced a real local bug in the process: apps/worker/.env already had PORT=4000 set, identical to apps/api's port - both would have failed to bind if run together locally. Not a production issue (Render injects its own PORT per service), but would have silently broken local dev the next time both services ran at once. Fixed to the 4001 fallback and verified live before committing (fa0b709).
 
 ### 12. Creating `medtrack-worker` on Render - a real bug caught fast
 

@@ -170,7 +170,7 @@ Three cases checked against live data:
 - lisinopril + digoxin → correctly reclassified `text-scan-reassuring`
 - phenytoin + digoxin → correctly remained `text-scan-warning`
 
-**Related commit:** `045214c`
+**Related commit:** `24dc9a8`
 
 ## Decision: Off-by-one in adherence summary date range
 
